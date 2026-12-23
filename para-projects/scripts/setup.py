@@ -48,6 +48,24 @@ def deep_merge_defaults(config, template):
     return config
 
 
+# The standalone "projects" Obsidian vault was removed; projects now live in the
+# "general" vault's PARA folders. Configs still pointing at the old vault are moved over.
+REMOVED_OBSIDIAN_PATHS = {
+    "obsidian_vault_path": "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/projects",
+    "obsidian_archive_path": "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/projects/Archive",
+}
+
+
+def migrate_obsidian_paths(config, template):
+    """Replace Obsidian paths that still point at the removed "projects" vault."""
+    for key, old in REMOVED_OBSIDIAN_PATHS.items():
+        current = config.get(key)
+        if current and expand_path(current) == expand_path(old):
+            config[key] = template[key]
+            print(f"✓ Migrated {key} → {template[key]}")
+    return config
+
+
 def get_linear_token(config):
     env_name = config.get("linear", {}).get("api_key_env", "LINEAR_API_KEY")
     return os.environ.get(env_name), env_name
@@ -193,6 +211,7 @@ def main():
     template = load_template()
     config = load_or_create_config()
     deep_merge_defaults(config, template)
+    migrate_obsidian_paths(config, template)
 
     # Preserve default_context if already set
     if "default_context" not in config:

@@ -50,8 +50,8 @@ If `linear.statuses` entries are empty, re-run setup with a valid API key.
 ```json
 {
   "default_context": "home",
-  "obsidian_vault_path": "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/projects",
-  "obsidian_archive_path": "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/projects/Archive",
+  "obsidian_vault_path": "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/general/1 🎯 Projects",
+  "obsidian_archive_path": "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/general/4 🗃️ Archive/Projects",
   "gdrive_projects_path": "~/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/1 🎯 Projects",
   "gdrive_archive_path": "~/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/4 🗃️ Archive/Projects",
   "linear": {
@@ -120,7 +120,7 @@ Valid statuses: `Not Started` (default), `In Progress`, `Done`
 
 **Example output:**
 > ✅ Project created: **W00004 - Nelo Merchant Risk Model**
-> - Obsidian: `projects/W00004_nelo_merchant_risk_model/`
+> - Obsidian: `general/1 🎯 Projects/W00004_nelo_merchant_risk_model/`
 > - Google Drive: `1 🎯 Projects/W00004_nelo_merchant_risk_model/`
 > - Linear: https://linear.app/...
 >
@@ -194,7 +194,7 @@ Run: `uv run scripts/registry.py find "{id_or_name}"` and display all fields, pl
 1. Find project: `uv run scripts/registry.py find "{id_or_name}"`
 2. Ask for written confirmation:
    > You are about to close project **{id} — {name}**. This will:
-   > - Move its Obsidian folder to Archive/
+   > - Move its Obsidian folder to the Obsidian archive (`4 🗃️ Archive/Projects/`)
    > - Move its Google Drive folder to the Drive archive
    > - Mark the Linear project as Done (completed status) — issues are **not** deleted; the Linear project is **not** archived
    >
