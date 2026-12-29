@@ -276,6 +276,7 @@ class TestArchiveRestore:
             "archive",
             "--id", "H00001",
             "--name", "Archive Me",
+            "--status", "Done",
             registry_dir=vault_env["registry_dir"],
         )
         dest = vault_env["archive"] / "H00001_archive_me"
@@ -298,7 +299,7 @@ class TestArchiveRestore:
         legacy = vault_env["vault"] / "H00002 - Legacy"
         legacy.mkdir()
         run(
-            "archive", "--id", "H00002", "--name", "Legacy",
+            "archive", "--id", "H00002", "--name", "Legacy", "--status", "Done",
             registry_dir=vault_env["registry_dir"],
         )
         assert (vault_env["archive"] / "H00002 - Legacy").is_dir()
@@ -308,6 +309,7 @@ class TestArchiveRestore:
             "archive",
             "--id", "H00999",
             "--name", "Nope",
+            "--status", "Done",
             registry_dir=vault_env["registry_dir"],
             expect_error=True,
         )
@@ -316,7 +318,92 @@ class TestArchiveRestore:
     def test_id_prefix_does_not_match_longer_id(self, vault_env):
         (vault_env["vault"] / "H000010_other").mkdir()
         error = run(
-            "archive", "--id", "H00001", "--name", "Nope",
+            "archive", "--id", "H00001", "--name", "Nope", "--status", "Done",
             registry_dir=vault_env["registry_dir"], expect_error=True,
         )
         assert "not found" in error["error"].lower()
+
+
+class TestArchivedStatus:
+    """Anything in the archive must be Done or Cancelled."""
+
+    def make(self, env):
+        run(
+            "create", "--id", "H00001", "--name", "Thing",
+            "--description", "body text", "--context", "home",
+            registry_dir=env["registry_dir"],
+        )
+
+    def note(self, env, root):
+        return env[root] / "H00001_thing" / "H00001_thing.md"
+
+    def archive(self, env, status, **kw):
+        return run("archive", "--id", "H00001", "--name", "Thing", "--status", status,
+                   registry_dir=env["registry_dir"], **kw)
+
+    @pytest.mark.parametrize("status", ["Done", "Cancelled"])
+    def test_archive_sets_closed_status(self, vault_env, status):
+        self.make(vault_env)
+        result = self.archive(vault_env, status)
+        assert result["status"] == status
+        assert result["previous_status"] == "Not Started"
+        assert f"status: {status}\n" in self.note(vault_env, "archive").read_text()
+
+    def test_archive_requires_status(self, vault_env):
+        self.make(vault_env)
+        result = subprocess.run(
+            [sys.executable, str(OBSIDIAN_SCRIPT), "archive", "--id", "H00001", "--name", "Thing"],
+            capture_output=True, text=True,
+        )
+        assert result.returncode != 0
+        assert "--status" in result.stderr
+        assert self.note(vault_env, "vault").exists()
+
+    def test_archive_changes_only_the_status_line(self, vault_env):
+        self.make(vault_env)
+        note = self.note(vault_env, "vault")
+        text = note.read_text().replace("context: home", "context: home\ntags:\n  - fraud")
+        text += "\nstatus: a line in the body\n"
+        note.write_text(text)
+        self.archive(vault_env, "Done")
+        expected = text.replace("status: Not Started", "status: Done")
+        assert self.note(vault_env, "archive").read_text() == expected
+
+    def test_archive_without_project_note_creates_one(self, vault_env):
+        folder = vault_env["vault"] / "H00001_thing"
+        folder.mkdir()
+        (folder / "loose.md").write_text("keep me")
+        self.archive(vault_env, "Done")
+        assert "status: Done\n" in self.note(vault_env, "archive").read_text()
+        assert (vault_env["archive"] / "H00001_thing" / "loose.md").read_text() == "keep me"
+
+    def test_archive_conflict_leaves_note_alone(self, vault_env):
+        self.make(vault_env)
+        (vault_env["archive"] / "H00001_thing").mkdir(parents=True)
+        self.archive(vault_env, "Done", expect_error=True)
+        assert "status: Not Started\n" in self.note(vault_env, "vault").read_text()
+
+    def test_restore_defaults_to_in_progress(self, vault_env):
+        self.make(vault_env)
+        self.archive(vault_env, "Cancelled")
+        result = run("restore", "--id", "H00001", "--name", "Thing",
+                     registry_dir=vault_env["registry_dir"])
+        assert result["previous_status"] == "Cancelled"
+        assert "status: In Progress\n" in self.note(vault_env, "vault").read_text()
+
+    def test_restore_can_put_back_previous_status(self, vault_env):
+        self.make(vault_env)
+        self.archive(vault_env, "Done")
+        run("restore", "--id", "H00001", "--name", "Thing", "--status", "Not Started",
+            registry_dir=vault_env["registry_dir"])
+        assert "status: Not Started\n" in self.note(vault_env, "vault").read_text()
+
+    def test_update_rejects_open_status_on_archived_project(self, vault_env):
+        self.make(vault_env)
+        self.archive(vault_env, "Done")
+        error = run("update", "--id", "H00001", "--status", "In Progress",
+                    registry_dir=vault_env["registry_dir"], expect_error=True)
+        assert "archived" in error["error"]
+        run("update", "--id", "H00001", "--status", "Cancelled",
+            registry_dir=vault_env["registry_dir"])
+        assert "status: Cancelled\n" in self.note(vault_env, "archive").read_text()

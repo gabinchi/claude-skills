@@ -63,7 +63,8 @@ If `linear.statuses` entries are empty, re-run setup with a valid API key.
     "statuses": {
       "Not Started": "",
       "In Progress": "",
-      "Done": ""
+      "Done": "",
+      "Cancelled": ""
     }
   }
 }
@@ -93,7 +94,9 @@ Obsolete keys (`icloud_*`, `todoist`, `notion`) may remain in an upgraded config
 ]
 ```
 
-Valid statuses: `Not Started` (default), `In Progress`, `Done`
+Valid statuses: `Not Started` (default), `In Progress`, `Done`, `Cancelled`
+
+`Done` and `Cancelled` are the closed statuses. **Anything archived must be `Done` or `Cancelled`** in the Obsidian note, Linear, and the registry; `obsidian.py` enforces this for the note.
 
 `closed_at` is an optional ISO 8601 timestamp, set when the project is closed. `linear_project_id` / `linear_url` may be `null` if sync failed — use Sync Project to Linear (Op 10) to recover. Legacy records may still have `todoist_project_id` / `notion_page_id`; treat missing Linear fields as null.
 
@@ -150,10 +153,10 @@ Valid statuses: `Not Started` (default), `In Progress`, `Done`
 
 **Intent:** "update status", "mark project as", "project status"
 
-**Inputs:** project ID or name, new status (`Not Started`, `In Progress`, or `Done`)
+**Inputs:** project ID or name, new status (`Not Started`, `In Progress`, `Done`, or `Cancelled`)
 
 **Steps:**
-1. Find project: `uv run scripts/registry.py find "{id_or_name}"`
+1. Find project: `uv run scripts/registry.py find "{id_or_name}"`. If it is archived and the new status is `Not Started` or `In Progress`, stop and offer Restore (Op 7) instead
 2. `uv run scripts/obsidian.py update --id {id} --name "{name}" --status "{status}"`; if it fails, warn but continue
 3. If `linear_project_id` is set: `uv run scripts/linear.py update-project {linear_project_id} --status "{status}"`; if it fails, warn but continue
 4. `uv run scripts/registry.py update "{id}" --status "{status}"`
@@ -165,9 +168,9 @@ Valid statuses: `Not Started` (default), `In Progress`, `Done`
 
 **Intent:** "list projects", "show projects", "my projects"
 
-**Options:** filter by context (home/work), filter by status, sort by created_at (default), status, or id. By default excludes `Done` projects; pass `--include-done` if user asks.
+**Options:** filter by context (home/work), filter by status, sort by created_at (default), status, or id. By default excludes `Done` and `Cancelled` projects; pass `--include-closed` if user asks.
 
-Run: `uv run scripts/registry.py list [--context work|home] [--status "..."] [--sort ...] [--include-done]`
+Run: `uv run scripts/registry.py list [--context work|home] [--status "..."] [--sort ...] [--include-closed]`
 
 Output is a table. Use `--json` if you need structured data.
 
@@ -178,36 +181,39 @@ Output is a table. Use `--json` if you need structured data.
 **Intent:** "show project {id}", "project details", "describe project"
 
 Run: `uv run scripts/registry.py find "{id_or_name}"` and display all fields, plus derived folder paths:
-- Obsidian: `{obsidian_vault_path}/{id}_{slug}/` (or under Archive if Done)
-- Google Drive: `{gdrive_projects_path}/{id}_{slug}/` (or archive path if Done)
+- Obsidian: `{obsidian_vault_path}/{id}_{slug}/` (or under Archive if closed)
+- Google Drive: `{gdrive_projects_path}/{id}_{slug}/` (or archive path if closed)
 - Linear: `{linear_url}` if set
 
 ---
 
 ### 6. Close Project
 
-**Intent:** "close project", "archive project", "finish project", "complete project"
+**Intent:** "close project", "archive project", "finish project", "complete project", "cancel project", "drop project"
 
-**Inputs:** project ID or name
+**Inputs:** project ID or name, outcome (`Done` or `Cancelled`)
 
 **Steps:**
 1. Find project: `uv run scripts/registry.py find "{id_or_name}"`
-2. Ask for written confirmation:
-   > You are about to close project **{id} — {name}**. This will:
+2. Settle the outcome. If the user already said the project was finished or dropped, use that; otherwise ask for it in the same message as the confirmation. Never assume `Done`.
+3. Ask for written confirmation:
+   > You are about to close project **{id} — {name}** as **{outcome}**. This will:
    > - Move its Obsidian folder to the Obsidian archive (`4 🗃️ Archive/Projects/`)
    > - Move its Google Drive folder to the Drive archive
-   > - Mark the Linear project as Done (completed status) — issues are **not** deleted; the Linear project is **not** archived
+   > - Set the status to {outcome} in the Obsidian note, Linear (completed or canceled status), and the registry — issues are **not** deleted; the Linear project is **not** archived
    >
    > Type **CLOSE {id}** to confirm.
 
-   Do not proceed until the user responds with exactly `CLOSE {id}` (case-insensitive). Re-prompt once on mismatch, then cancel.
+   When the outcome is not known yet, leave it out of the first line and end with: "Type **CLOSE {id} DONE** or **CLOSE {id} CANCELLED** to confirm."
 
-3. Create `{obsidian_archive_path}` and `{gdrive_archive_path}` if they don't exist
-4. `uv run scripts/obsidian.py archive --id {id} --name "{name}"`
-5. Move Google Drive folder to `{gdrive_archive_path}/{folder_name}`; if Drive fails, restore Obsidian (`obsidian.py restore`) and abort
-6. If `linear_project_id` is set: `uv run scripts/linear.py update-project {linear_project_id} --status "Done"`; if it fails, warn but do not roll back folders
-7. `uv run scripts/registry.py update "{id}" --status "Done" --closed-at now`
-8. Confirm to user
+   Do not proceed until the user responds with exactly the phrase asked for (case-insensitive). Re-prompt once on mismatch, then cancel.
+
+4. Create `{obsidian_archive_path}` and `{gdrive_archive_path}` if they don't exist
+5. `uv run scripts/obsidian.py archive --id {id} --name "{name}" --status "{outcome}"` — moves the folder and sets the note's status
+6. Move Google Drive folder to `{gdrive_archive_path}/{folder_name}`; if Drive fails, roll back with `obsidian.py restore --id {id} --name "{name}" --status "{previous status from the registry}"` and abort
+7. If `linear_project_id` is set: `uv run scripts/linear.py update-project {linear_project_id} --status "{outcome}"`; if it fails, warn but do not roll back folders
+8. `uv run scripts/registry.py update "{id}" --status "{outcome}" --closed-at now`
+9. Confirm to user
 
 ---
 
@@ -215,15 +221,15 @@ Run: `uv run scripts/registry.py find "{id_or_name}"` and display all fields, pl
 
 **Intent:** "restore project", "unarchive project", "reopen project"
 
-**Inputs:** project ID or name (searches `Done` projects in registry)
+**Inputs:** project ID or name (searches `Done` and `Cancelled` projects in registry)
 
 **Steps:**
-1. Find project: `uv run scripts/registry.py find "{id_or_name}"` — confirm it has status `Done`
+1. Find project: `uv run scripts/registry.py find "{id_or_name}"` — confirm it has status `Done` or `Cancelled`
 2. Ask for confirmation:
    > Restore **{id} — {name}**? This will move its folders back to Projects and set Linear to In Progress.
    > Reply **yes** to confirm.
-3. `uv run scripts/obsidian.py restore --id {id} --name "{name}"`
-4. Move Google Drive folder from archive back to `{gdrive_projects_path}/{folder_name}`; if Drive fails, re-archive Obsidian and abort
+3. `uv run scripts/obsidian.py restore --id {id} --name "{name}"` — moves the folder and sets the note to In Progress
+4. Move Google Drive folder from archive back to `{gdrive_projects_path}/{folder_name}`; if Drive fails, re-archive Obsidian (`obsidian.py archive` with the previous `--status`) and abort
 5. If `linear_project_id` is set: `uv run scripts/linear.py update-project {linear_project_id} --status "In Progress"`; if it fails, warn but continue
 6. `uv run scripts/registry.py update "{id}" --status "In Progress" --clear-closed-at`
 7. Confirm to user
@@ -286,7 +292,7 @@ Do **not** offer to bulk-sync the entire existing registry. Only sync projects t
 **Intent:** "sync status", "check sync", "show unsynced projects"
 
 **Steps:**
-1. `uv run scripts/registry.py list --json --include-done` — filter results where `linear_project_id` is null/missing
+1. `uv run scripts/registry.py list --json --include-closed` — filter results where `linear_project_id` is null/missing
 2. If none, confirm everything is in sync
 3. If any found, display them and ask which ones to sync — if the user names projects, run Op 10 for each named project only
 

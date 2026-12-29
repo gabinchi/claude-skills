@@ -419,3 +419,31 @@ class TestSearch:
         run("add", "--id", "H00002", "--name", "Home Risk Audit", "--description", "risk assessment")
         result = run("search", "risk", "--json")
         assert len(result) >= 2
+
+
+# ---------------------------------------------------------------------------
+# Cancelled projects are closed, like Done ones
+# ---------------------------------------------------------------------------
+
+class TestCancelled:
+    @pytest.fixture(autouse=True)
+    def cancel_one(self, reg_dir_with_projects):
+        run("update", "W00002", "--status", "Cancelled", "--closed-at", "now")
+
+    def ids(self, *args):
+        return [p["id"] for p in run("list", "--json", *args)]
+
+    def test_hidden_from_open_list(self):
+        assert self.ids("--context", "work") == ["W00001"]
+
+    def test_shown_with_closed_flags(self):
+        assert "W00002" in self.ids("--include-done")
+        assert "W00002" in self.ids("--include-closed")
+
+    def test_filtering_by_closed_status_needs_no_flag(self):
+        assert self.ids("--status", "Cancelled") == ["W00002"]
+        assert self.ids("--status", "Done") == ["W00003"]
+
+    def test_name_can_be_reused(self):
+        assert run("check-name", "Merchant Risk Model")["available"] is True
+        run("add", "--id", "W00009", "--name", "Merchant Risk Model", "--description", "again")

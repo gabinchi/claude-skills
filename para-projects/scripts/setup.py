@@ -15,7 +15,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from utils import REGISTRY_DIR, CONFIG_PATH, REGISTRY_FILE, LINEAR_API, expand_path
+from utils import CLOSED_STATUSES, REGISTRY_DIR, CONFIG_PATH, REGISTRY_FILE, LINEAR_API, expand_path
 
 REGISTRY_PATH = REGISTRY_FILE
 TEMPLATE_PATH = Path(__file__).parent.parent / "config.template.json"
@@ -134,14 +134,14 @@ def resolve_linear_teams(token, config):
     return False
 
 
-def pick_status_id(statuses, preferred_types):
+def pick_status_id(statuses, preferred_types, fallback=True):
     by_type = {}
     for s in statuses:
         by_type.setdefault(s.get("type"), []).append(s)
     for t in preferred_types:
         if t in by_type:
             return by_type[t][0]["id"], by_type[t][0]["name"]
-    if statuses:
+    if fallback and statuses:
         return statuses[0]["id"], statuses[0]["name"]
     return "", ""
 
@@ -169,10 +169,15 @@ def resolve_linear_statuses(token, config):
         "Not Started": ["planned", "backlog"],
         "In Progress": ["started"],
         "Done": ["completed"],
+        "Cancelled": ["canceled"],
     }
     for para_status, types in mapping.items():
-        sid, sname = pick_status_id(statuses, types)
+        # Never map a closed status to some unrelated (possibly open) one.
+        sid, sname = pick_status_id(statuses, types, fallback=para_status not in CLOSED_STATUSES)
         status_map[para_status] = sid
+        if not sid:
+            print(f'⚠ No Linear project status of type {types} for "{para_status}"')
+            continue
         print(f'✓ Linear status "{para_status}" → {sname} ({sid})')
 
 

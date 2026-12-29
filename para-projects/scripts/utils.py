@@ -52,6 +52,16 @@ def expand_path(path_str):
 
 
 # ---------------------------------------------------------------------------
+# Statuses
+# ---------------------------------------------------------------------------
+
+OPEN_STATUSES = ["Not Started", "In Progress"]
+# Archived projects always have one of these.
+CLOSED_STATUSES = ["Done", "Cancelled"]
+VALID_STATUSES = OPEN_STATUSES + CLOSED_STATUSES
+
+
+# ---------------------------------------------------------------------------
 # Naming
 # ---------------------------------------------------------------------------
 

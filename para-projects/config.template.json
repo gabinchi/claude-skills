@@ -13,7 +13,8 @@
     "statuses": {
       "Not Started": "",
       "In Progress": "",
-      "Done": ""
+      "Done": "",
+      "Cancelled": ""
     }
   }
 }

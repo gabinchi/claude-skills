@@ -12,7 +12,7 @@ Usage:
                                     [--created-at ISO]
                                     [--new-id ID]
     registry.py list [--context work|home] [--status STATUS] [--sort created_at|status|id]
-                     [--include-done] [--json]
+                     [--include-closed] [--json]
     registry.py search <keyword> [--json]
     registry.py folder-name <name>
 """
@@ -23,9 +23,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 
-from utils import REGISTRY_DIR, REGISTRY_FILE, err, slugify
-
-VALID_STATUSES = ["Not Started", "In Progress", "Done"]
+from utils import CLOSED_STATUSES, REGISTRY_DIR, REGISTRY_FILE, VALID_STATUSES, err, slugify
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +114,7 @@ def cmd_check_name(args):
         err(f"Project name needs at least one letter or digit: '{args.name}'")
     projects = load()
     for p in projects:
-        if p["name"].lower() == args.name.lower() and p.get("status") != "Done":
+        if p["name"].lower() == args.name.lower() and p.get("status") not in CLOSED_STATUSES:
             err(f"Active project named '{args.name}' already exists: {p['id']}")
     print(json.dumps({"available": True, "name": args.name}))
 
@@ -138,7 +136,7 @@ def cmd_add(args):
     projects = load()
     # Duplicate name check (active projects only)
     for p in projects:
-        if p["name"].lower() == args.name.lower() and p.get("status") != "Done":
+        if p["name"].lower() == args.name.lower() and p.get("status") not in CLOSED_STATUSES:
             err(f"Active project named '{args.name}' already exists: {p['id']}")
     entry = {
         "id": args.id,
@@ -175,7 +173,7 @@ def cmd_update(args):
 
     if args.name is not None:
         for p in projects:
-            if p["id"] != project["id"] and p["name"].lower() == args.name.lower() and p.get("status") != "Done":
+            if p["id"] != project["id"] and p["name"].lower() == args.name.lower() and p.get("status") not in CLOSED_STATUSES:
                 err(f"Active project named '{args.name}' already exists: {p['id']}")
         project["name"] = args.name
 
@@ -220,8 +218,8 @@ def cmd_list(args):
         projects = [p for p in projects if p["id"].startswith(prefix)]
     if args.status:
         projects = [p for p in projects if p["status"] == args.status]
-    if not args.include_done:
-        projects = [p for p in projects if p["status"] != "Done"]
+    elif not args.include_closed:
+        projects = [p for p in projects if p["status"] not in CLOSED_STATUSES]
 
     sort_key = args.sort or "created_at"
     projects.sort(key=lambda p: p.get(sort_key, ""))
@@ -318,7 +316,8 @@ def main():
     p.add_argument("--context", choices=["work", "home"])
     p.add_argument("--status", choices=VALID_STATUSES)
     p.add_argument("--sort", choices=["created_at", "status", "id"], default="created_at")
-    p.add_argument("--include-done", action="store_true", dest="include_done")
+    p.add_argument("--include-closed", "--include-done", action="store_true", dest="include_closed",
+                   help="Also list Done and Cancelled projects")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_list)
 

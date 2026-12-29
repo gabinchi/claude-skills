@@ -40,3 +40,31 @@ def test_leaves_custom_paths_alone():
     setup.migrate_obsidian_paths(config, TEMPLATE)
     assert config["obsidian_vault_path"] == "~/somewhere/else"
     assert config["obsidian_archive_path"] == "~/somewhere/else/Archive"
+
+
+LINEAR_STATUSES = [
+    {"id": "b", "name": "Backlog", "type": "backlog"},
+    {"id": "s", "name": "In Progress", "type": "started"},
+    {"id": "d", "name": "Completed", "type": "completed"},
+    {"id": "c", "name": "Canceled", "type": "canceled"},
+]
+
+
+def resolve(monkeypatch, nodes):
+    monkeypatch.setattr(setup, "linear_graphql", lambda *a, **k: {"projectStatuses": {"nodes": nodes}})
+    config = {}
+    setup.resolve_linear_statuses("token", config)
+    return config["linear"]["statuses"]
+
+
+def test_resolves_cancelled_status(monkeypatch):
+    assert "Cancelled" in TEMPLATE["linear"]["statuses"]
+    assert resolve(monkeypatch, LINEAR_STATUSES) == {
+        "Not Started": "b", "In Progress": "s", "Done": "d", "Cancelled": "c",
+    }
+
+
+def test_closed_statuses_never_fall_back_to_an_open_one(monkeypatch):
+    statuses = resolve(monkeypatch, LINEAR_STATUSES[:2])
+    assert statuses["Done"] == ""
+    assert statuses["Cancelled"] == ""

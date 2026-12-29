@@ -8,18 +8,27 @@ Usage:
     obsidian.py rename --id ID --old-name OLD --new-name NEW [--new-id ID]
     obsidian.py update --id ID --name NAME [--status STATUS]
                        [--linear-id ID] [--linear-url URL] [--description DESC]
-    obsidian.py archive --id ID --name NAME
-    obsidian.py restore --id ID --name NAME
+    obsidian.py archive --id ID --name NAME --status Done|Cancelled
+    obsidian.py restore --id ID --name NAME [--status "Not Started"|"In Progress"]
 
 Config:   ~/Library/Mobile Documents/com~apple~CloudDocs/.project-registry/config.json
 """
 
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 
-from utils import err, load_config, expand_path, folder_name
+from utils import (
+    CLOSED_STATUSES,
+    OPEN_STATUSES,
+    VALID_STATUSES,
+    err,
+    expand_path,
+    folder_name,
+    load_config,
+)
 
 
 def id_prefixes(project_id):
@@ -113,6 +122,37 @@ def find_note(project_dir, project_id):
         p for p in project_dir.glob("*.md") if p.is_file() and p.name.startswith(prefixes)
     )
     return notes[0] if notes else None
+
+
+def set_note_status(project_dir, project_id, name, status):
+    """Set the project note's status, leaving the rest of the note untouched.
+
+    Creates the project note if the folder has none. Returns the old status.
+    """
+    note = find_note(project_dir, project_id)
+    if note is None:
+        write_note(
+            project_dir / note_filename(project_id, name),
+            project_id=project_id,
+            name=name,
+            status=status,
+            context="work" if project_id.upper().startswith("W") else "home",
+            description="",
+        )
+        return None
+
+    text = note.read_text(encoding="utf-8")
+    line = f"status: {status}"
+    block = re.match(r"---\n(.*?\n)---(?:\n|$)", text, re.S)
+    if block is None:
+        note.write_text(f"---\n{line}\n---\n\n{text}", encoding="utf-8")
+        return None
+    meta = block.group(1)
+    new_meta, found = re.subn(r"^status:.*$", line, meta, count=1, flags=re.M)
+    if not found:
+        new_meta = meta + line + "\n"
+    note.write_text(text[:block.start(1)] + new_meta + text[block.end(1):], encoding="utf-8")
+    return parse_frontmatter(text)[0].get("status") or None
 
 
 # ---------------------------------------------------------------------------
@@ -217,6 +257,9 @@ def cmd_update(args):
     if project_dir is None:
         err(f"Obsidian folder not found for {args.id}")
 
+    if project_dir.parent == archive and args.status in OPEN_STATUSES:
+        err(f"{args.id} is archived, so its status must be one of {CLOSED_STATUSES}. Restore it to reopen it.")
+
     # No project note yet (e.g. a folder of loose notes): create one and leave
     # the other files alone.
     note = find_note(project_dir, args.id)
@@ -269,7 +312,13 @@ def cmd_archive(args):
     if dest.exists():
         err(f"Archive destination already exists: {dest}")
     shutil.move(str(project_dir), str(dest))
-    print(json.dumps({"path": str(dest), "from": str(project_dir)}))
+    previous = set_note_status(dest, args.id, args.name, args.status)
+    print(json.dumps({
+        "path": str(dest),
+        "from": str(project_dir),
+        "status": args.status,
+        "previous_status": previous,
+    }))
 
 
 def cmd_restore(args):
@@ -288,7 +337,13 @@ def cmd_restore(args):
     if dest.exists():
         err(f"Vault destination already exists: {dest}")
     shutil.move(str(project_dir), str(dest))
-    print(json.dumps({"path": str(dest), "from": str(project_dir)}))
+    previous = set_note_status(dest, args.id, args.name, args.status)
+    print(json.dumps({
+        "path": str(dest),
+        "from": str(project_dir),
+        "status": args.status,
+        "previous_status": previous,
+    }))
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +363,7 @@ def main():
     p.add_argument("--description", required=True)
     p.add_argument("--context", choices=["work", "home"])
     p.add_argument("--status", default="Not Started",
-                   choices=["Not Started", "In Progress", "Done"])
+                   choices=VALID_STATUSES)
     p.add_argument("--linear-id", dest="linear_id")
     p.add_argument("--linear-url", dest="linear_url")
     p.set_defaults(func=cmd_create)
@@ -323,7 +378,7 @@ def main():
     p = sub.add_parser("update", help="Update note frontmatter / body")
     p.add_argument("--id", required=True)
     p.add_argument("--name")
-    p.add_argument("--status", choices=["Not Started", "In Progress", "Done"])
+    p.add_argument("--status", choices=VALID_STATUSES)
     p.add_argument("--description")
     p.add_argument("--linear-id", dest="linear_id")
     p.add_argument("--linear-url", dest="linear_url")
@@ -332,11 +387,13 @@ def main():
     p = sub.add_parser("archive", help="Move project folder to Archive/")
     p.add_argument("--id", required=True)
     p.add_argument("--name", required=True)
+    p.add_argument("--status", required=True, choices=CLOSED_STATUSES)
     p.set_defaults(func=cmd_archive)
 
     p = sub.add_parser("restore", help="Move project folder from Archive/ back to vault")
     p.add_argument("--id", required=True)
     p.add_argument("--name", required=True)
+    p.add_argument("--status", default="In Progress", choices=OPEN_STATUSES)
     p.set_defaults(func=cmd_restore)
 
     args = parser.parse_args()
