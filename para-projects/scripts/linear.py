@@ -16,7 +16,7 @@ import json
 import os
 import urllib.request
 
-from utils import err, load_config, LINEAR_API
+from utils import VALID_STATUSES, err, load_config, LINEAR_API
 
 
 # ---------------------------------------------------------------------------
@@ -186,14 +186,14 @@ def main():
     p.add_argument("--name", required=True)
     p.add_argument("--description", default="")
     p.add_argument("--status", default="Not Started",
-                   choices=["Not Started", "In Progress", "Done"])
+                   choices=VALID_STATUSES)
     p.set_defaults(func=cmd_create_project)
 
     p = sub.add_parser("update-project", help="Update a Linear project")
     p.add_argument("project_id")
     p.add_argument("--name")
     p.add_argument("--description")
-    p.add_argument("--status", choices=["Not Started", "In Progress", "Done"])
+    p.add_argument("--status", choices=VALID_STATUSES)
     p.add_argument("--context", choices=["work", "home"],
                    help="Move the project to this context's team")
     p.set_defaults(func=cmd_update_project)

@@ -38,7 +38,7 @@ This will:
 - Ensure `~/.../iCloud Drive/.project-registry/` exists (does not wipe `registry.json`)
 - Merge Obsidian + Linear keys into `config.json`
 - Resolve Linear team IDs (single team → both work and home; multiple teams → print list for you to set)
-- Resolve Linear project status IDs for Not Started / In Progress / Done
+- Resolve Linear project status IDs for Not Started / In Progress / Done / Cancelled
 - Ensure Obsidian vault, Archive, and Google Drive project/archive folders exist
 
 ### 5. Set default context per machine
@@ -88,6 +88,8 @@ This skill must be invoked explicitly using `/para-projects`:
 
 > /para-projects close project W00001
 
+> /para-projects cancel project W00004
+
 > /para-projects restore project W00001
 
 > /para-projects sync status
@@ -104,8 +106,8 @@ This skill must be invoked explicitly using `/para-projects`:
 | Skill | `~/.claude/skills/para-projects/SKILL.md` |
 | Config | `~/Library/Mobile Documents/com~apple~CloudDocs/.project-registry/config.json` |
 | Registry | `~/Library/Mobile Documents/com~apple~CloudDocs/.project-registry/registry.json` |
-| Obsidian project notes | `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/projects/{id}_{slug}/` |
-| Obsidian archive | `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/projects/Archive/{id}_{slug}/` |
+| Obsidian project notes | `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/general/1 🎯 Projects/{id}_{slug}/` |
+| Obsidian archive | `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/general/4 🗃️ Archive/Projects/{id}_{slug}/` |
 | Google Drive project folders | `~/Library/CloudStorage/GoogleDrive-.../My Drive/1 🎯 Projects/{id}_{slug}/` |
 | Google Drive archive | `~/Library/CloudStorage/GoogleDrive-.../My Drive/4 🗃️ Archive/Projects/{id}_{slug}/` |
 
@@ -122,9 +124,10 @@ Auto-incremented per context from the registry.
 |--------|---------|--------|
 | `Not Started` | Default on creation | planned / backlog status |
 | `In Progress` | Actively being worked on | started status |
-| `Done` | Closed via the Close Project action | completed status |
+| `Done` | Finished; closed via the Close Project action | completed status |
+| `Cancelled` | Dropped; closed via the Close Project action | canceled status |
 
-Closing a project moves folders to archive and sets the Linear project to Done. It does **not** archive the Linear project or delete issues (so Akiflow can keep importing them).
+Archived projects are always `Done` or `Cancelled`. Closing a project moves folders to archive and sets the chosen status in the Obsidian note, Linear, and the registry. It does **not** archive the Linear project or delete issues (so Akiflow can keep importing them).
 
 ## Akiflow
 

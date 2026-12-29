@@ -15,7 +15,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from utils import REGISTRY_DIR, CONFIG_PATH, REGISTRY_FILE, LINEAR_API, expand_path
+from utils import CLOSED_STATUSES, REGISTRY_DIR, CONFIG_PATH, REGISTRY_FILE, LINEAR_API, expand_path
 
 REGISTRY_PATH = REGISTRY_FILE
 TEMPLATE_PATH = Path(__file__).parent.parent / "config.template.json"
@@ -45,6 +45,24 @@ def deep_merge_defaults(config, template):
             config[key] = value
         elif isinstance(value, dict) and isinstance(config.get(key), dict):
             deep_merge_defaults(config[key], value)
+    return config
+
+
+# The standalone "projects" Obsidian vault was removed; projects now live in the
+# "general" vault's PARA folders. Configs still pointing at the old vault are moved over.
+REMOVED_OBSIDIAN_PATHS = {
+    "obsidian_vault_path": "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/projects",
+    "obsidian_archive_path": "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/projects/Archive",
+}
+
+
+def migrate_obsidian_paths(config, template):
+    """Replace Obsidian paths that still point at the removed "projects" vault."""
+    for key, old in REMOVED_OBSIDIAN_PATHS.items():
+        current = config.get(key)
+        if current and expand_path(current) == expand_path(old):
+            config[key] = template[key]
+            print(f"✓ Migrated {key} → {template[key]}")
     return config
 
 
@@ -116,14 +134,14 @@ def resolve_linear_teams(token, config):
     return False
 
 
-def pick_status_id(statuses, preferred_types):
+def pick_status_id(statuses, preferred_types, fallback=True):
     by_type = {}
     for s in statuses:
         by_type.setdefault(s.get("type"), []).append(s)
     for t in preferred_types:
         if t in by_type:
             return by_type[t][0]["id"], by_type[t][0]["name"]
-    if statuses:
+    if fallback and statuses:
         return statuses[0]["id"], statuses[0]["name"]
     return "", ""
 
@@ -151,10 +169,15 @@ def resolve_linear_statuses(token, config):
         "Not Started": ["planned", "backlog"],
         "In Progress": ["started"],
         "Done": ["completed"],
+        "Cancelled": ["canceled"],
     }
     for para_status, types in mapping.items():
-        sid, sname = pick_status_id(statuses, types)
+        # Never map a closed status to some unrelated (possibly open) one.
+        sid, sname = pick_status_id(statuses, types, fallback=para_status not in CLOSED_STATUSES)
         status_map[para_status] = sid
+        if not sid:
+            print(f'⚠ No Linear project status of type {types} for "{para_status}"')
+            continue
         print(f'✓ Linear status "{para_status}" → {sname} ({sid})')
 
 
@@ -193,6 +216,7 @@ def main():
     template = load_template()
     config = load_or_create_config()
     deep_merge_defaults(config, template)
+    migrate_obsidian_paths(config, template)
 
     # Preserve default_context if already set
     if "default_context" not in config:
